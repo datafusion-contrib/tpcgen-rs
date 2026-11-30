@@ -205,10 +205,10 @@ where
         Arc::clone(&writer_properties),
     )
     .map_err(io::Error::other)?;
-    let row_group_factory = Arc::new(ArrowRowGroupWriterFactory::new(
-        &writer,
-        Arc::clone(&schema),
-    ));
+    let row_group_factory = Arc::new(
+        ArrowRowGroupWriterFactory::try_new(&writer, Arc::clone(&schema))
+            .map_err(io::Error::other)?,
+    );
 
     // create a stream that computes the data for each row group
     let mut row_group_stream = futures_util::stream::iter(iter_iter.enumerate())

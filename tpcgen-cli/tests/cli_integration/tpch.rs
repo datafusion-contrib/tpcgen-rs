@@ -453,7 +453,7 @@ fn test_tpcgen_cli_tpch_parquet_no_overwrite() {
 
     let original_metadata =
         fs::metadata(&expected_file).expect("Failed to get metadata of generated file");
-    assert_eq!(original_metadata.len(), 13483);
+    assert_eq!(original_metadata.len(), 13474);
 
     // Run the tpcgen-cli command again with the same parameters and expect the
     // file to not be overwritten and a warning to be logged
