@@ -73,7 +73,7 @@ jobs:
             os: windows
 
           # macOS
-          - runner: macos-14
+          - runner: macos-15
             target: aarch64
             os: macos
           - runner: macos-15-intel
