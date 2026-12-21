@@ -1352,12 +1352,36 @@ impl<'a> PartSuppGeneratorIterator<'a> {
         // Use supplier generator's scale base
         let supplier_count = (SupplierGenerator::SCALE_BASE as f64 * scale_factor) as i64;
 
-        ((part_key
-            + (supplier_number
-                * ((supplier_count / PartSuppGenerator::SUPPLIERS_PER_PART as i64)
-                    + ((part_key - 1) / supplier_count))))
-            % supplier_count)
-            + 1
+        let step = Self::supplier_step(part_key, supplier_count);
+        ((part_key + supplier_number * step) % supplier_count) + 1
+    }
+
+    /// Distance between the supplier slots of one part.
+    ///
+    /// The classic step `supplier_count / 4 + (part_key - 1) / supplier_count` repeats a
+    /// supplier within a part when `k * step` is a multiple of `supplier_count` for some
+    /// `k` in 1..=3 (for example 102 suppliers and part 919). Where that happens the
+    /// nearest step (trying `+1`, `-1`, `+2`, `-2`, ...) that keeps all four suppliers
+    /// distinct is used; every other step is unchanged. Fewer than four suppliers cannot
+    /// give four distinct links, so the classic step is kept there.
+    fn supplier_step(part_key: i64, supplier_count: i64) -> i64 {
+        let step = supplier_count / PartSuppGenerator::SUPPLIERS_PER_PART as i64
+            + (part_key - 1) / supplier_count;
+        let links = PartSuppGenerator::SUPPLIERS_PER_PART as i64;
+        if supplier_count < links || Self::distinct_links(step, supplier_count) {
+            return step;
+        }
+        (1..)
+            .flat_map(|offset| [step + offset, step - offset])
+            .find(|candidate| Self::distinct_links(*candidate, supplier_count))
+            .expect("a distinct step exists when there are at least four suppliers")
+    }
+
+    fn distinct_links(step: i64, supplier_count: i64) -> bool {
+        step >= 1
+            && (3 * step < supplier_count
+                || (1..PartSuppGenerator::SUPPLIERS_PER_PART as i64)
+                    .all(|multiple| (multiple * step) % supplier_count != 0))
     }
 }
 
@@ -2404,6 +2428,41 @@ mod tests {
         for supplier in suppliers {
             assert!(supplier >= 1 && supplier <= supplier_count);
         }
+    }
+
+    #[test]
+    fn test_select_part_supplier_is_distinct_at_fractional_scales() {
+        for suppliers in 4..=400_i64 {
+            let scale_factor = (suppliers as f64 + 0.5) / SupplierGenerator::SCALE_BASE as f64;
+            for part_key in 1..=suppliers * 25 {
+                let keys: Vec<_> = (0..4)
+                    .map(|slot| {
+                        PartSuppGeneratorIterator::select_part_supplier(
+                            part_key,
+                            slot,
+                            scale_factor,
+                        )
+                    })
+                    .collect();
+                let distinct: std::collections::HashSet<_> = keys.iter().collect();
+                assert_eq!(distinct.len(), 4, "suppliers {suppliers} part {part_key}");
+                assert!(keys.iter().all(|key| (1..=suppliers).contains(key)));
+                let step = suppliers / 4 + (part_key - 1) / suppliers;
+                if (1..4).all(|multiple| (multiple * step) % suppliers != 0) {
+                    for (slot, key) in keys.iter().enumerate() {
+                        assert_eq!(*key, (part_key + slot as i64 * step) % suppliers + 1);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_select_part_supplier_repairs_repeated_supplier() {
+        let keys: Vec<_> = (0..4)
+            .map(|slot| PartSuppGeneratorIterator::select_part_supplier(919, slot, 0.0102))
+            .collect();
+        assert_eq!(keys, vec![2, 37, 72, 5]);
     }
 
     #[test]
